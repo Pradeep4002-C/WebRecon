@@ -1,0 +1,36 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Secrets and private keys
+.env
+.env.*
+!.env.example
+certs/*.key
+*.p12
+*.pfx
+*.jks
+
+# Generated reports and captures
+reports/*.pdf
+captures/*
+!captures/.gitkeep
+data/assessments/*
+!data/assessments/.gitkeep
+
+# Logs
+*.log
+
+# OS and editor files
+.DS_Store
+.idea/
+.vscode/

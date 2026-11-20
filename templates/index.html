@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WebRecon | Security Assessment</title>
+
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <style>
+        body {
+            background: #080d18;
+            color: #e2e8f0;
+            font-family: Arial, sans-serif;
+        }
+
+        .panel {
+            background: #111827;
+            border: 1px solid #263449;
+            border-radius: 14px;
+        }
+    </style>
+</head>
+
+<body class="min-h-screen">
+
+    <header class="border-b border-slate-800 px-8 py-5">
+        <div class="max-w-7xl mx-auto flex justify-between items-center">
+            <div>
+                <h1 class="text-2xl font-bold text-emerald-400">
+                    🛡️ WebRecon
+                </h1>
+                <p class="text-sm text-slate-400">
+                    Web Server Discovery & Security Assessment
+                </p>
+            </div>
+
+            <span class="text-xs bg-emerald-950 text-emerald-400 px-4 py-2 rounded-full">
+                ● LOCAL LAB
+            </span>
+        </div>
+    </header>
+
+    <main class="max-w-7xl mx-auto px-8 py-10">
+
+        <section class="mb-8">
+            <h2 class="text-3xl font-bold">Security Dashboard</h2>
+            <p class="text-slate-400 mt-2">
+                Discover services, inspect network traffic, and assess TLS security.
+            </p>
+        </section>
+
+        <!-- Target Configuration -->
+        <section class="panel p-6 mb-8">
+            <h3 class="text-lg font-semibold mb-4">🎯 Target Configuration</h3>
+
+            <div class="flex flex-col md:flex-row gap-4">
+                <input
+                    type="text"
+                    value="127.0.0.1"
+                    id="target"
+                    class="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-4 py-3 outline-none focus:border-emerald-500"
+                    placeholder="Enter authorized target IP"
+                >
+
+                <button
+                    id="scanBtn"
+                    class="bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-semibold px-6 py-3 rounded-lg">
+                    🔎 Scan Target
+                </button>
+            </div>
+
+            <p class="text-xs text-slate-500 mt-3">
+                Only scan localhost or systems you are authorized to assess.
+            </p>
+        </section>
+
+        <!-- Three Security Modules -->
+        <section class="grid grid-cols-1 md:grid-cols-3 gap-6">
+
+            <div class="panel p-6">
+                <div class="text-3xl mb-4">🔎</div>
+                <h3 class="text-lg font-semibold">Port & Service Scan</h3>
+                <p class="text-sm text-slate-400 mt-2">
+                    Identify open ports and discover running services.
+                </p>
+                <div class="mt-5 text-xs text-emerald-400">
+                    ENGINE: NMAP
+                </div>
+            </div>
+
+            <div class="panel p-6">
+                <div class="text-3xl mb-4">📡</div>
+                <h3 class="text-lg font-semibold">Traffic Analysis</h3>
+                <p class="text-sm text-slate-400 mt-2">
+                    Capture and inspect DNS, TCP, HTTP and HTTPS traffic.
+                </p>
+                <div class="mt-5 text-xs text-emerald-400">
+                    ENGINE: TSHARK
+                </div>
+            </div>
+
+            <div class="panel p-6">
+                <div class="text-3xl mb-4">🔐</div>
+                <h3 class="text-lg font-semibold">TLS Assessment</h3>
+                <p class="text-sm text-slate-400 mt-2">
+                    Inspect HTTPS certificates and TLS configuration.
+                </p>
+                <div class="mt-5 text-xs text-emerald-400">
+                    ENGINE: OPENSSL
+                </div>
+            </div>
+
+        </section>
+
+        <!-- Nmap Results -->
+        <section class="panel p-6 mt-8">
+            <h3 class="text-lg font-semibold mb-3">
+                🔎 Port & Service Scan
+            </h3>
+
+            <div
+                id="results"
+                class="bg-slate-950 rounded-lg p-5 text-sm text-slate-400">
+
+                <p>Waiting for Nmap scan...</p>
+
+            </div>
+        </section>
+
+        <!-- Traffic Analysis -->
+        <section class="panel p-6 mt-8">
+
+            <div class="flex flex-col md:flex-row justify-between gap-4 items-start md:items-center">
+
+                <div>
+                    <h3 class="text-lg font-semibold">
+                        📡 Network Traffic Analysis
+                    </h3>
+
+                    <p class="text-sm text-slate-400 mt-1">
+                        Capture and inspect real network packets using TShark.
+                    </p>
+                </div>
+
+                <button
+                    id="captureBtn"
+                    class="bg-blue-500 hover:bg-blue-600 text-white font-semibold px-6 py-3 rounded-lg">
+                    📡 Capture Traffic
+                </button>
+
+            </div>
+
+            <div
+                id="trafficResults"
+                class="bg-slate-950 rounded-lg p-5 text-sm text-slate-400 mt-5">
+
+                <p>Waiting for traffic capture...</p>
+
+            </div>
+
+        </section>
+
+        <!-- TLS Assessment -->
+        <section class="panel p-6 mt-8">
+
+            <div class="flex flex-col md:flex-row justify-between gap-4 items-start md:items-center">
+
+                <div>
+                    <h3 class="text-lg font-semibold">
+                        🔐 TLS Security Assessment
+                    </h3>
+
+                    <p class="text-sm text-slate-400 mt-2">
+                        Inspect certificates, encryption and TLS configuration.
+                    </p>
+                </div>
+
+                <button
+                    id="analyzeTlsBtn"
+                    class="bg-purple-600 hover:bg-purple-700 text-white font-semibold px-6 py-3 rounded-lg">
+                    🔐 Analyze TLS
+                </button>
+
+            </div>
+
+            <div
+                id="tlsResults"
+                class="bg-slate-950 rounded-lg p-5 text-sm text-slate-400 mt-5">
+
+                <p>Waiting for TLS security assessment...</p>
+
+            </div>
+
+        </section>
+
+        <!-- PDF Security Report -->
+        <section class="panel p-6 mt-8">
+
+            <div class="flex flex-col md:flex-row justify-between gap-4 items-start md:items-center">
+
+                <div>
+                    <h3 class="text-lg font-semibold">
+                        📄 Security Assessment Report
+                    </h3>
+
+                    <p class="text-sm text-slate-400 mt-2">
+                        Combine Nmap, TShark and OpenSSL results into a downloadable PDF report.
+                    </p>
+                </div>
+
+                <button
+                    id="generateReportBtn"
+                    class="bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-semibold px-6 py-3 rounded-lg">
+                    📄 Generate PDF Report
+                </button>
+
+            </div>
+
+            <div
+                id="reportResults"
+                class="bg-slate-950 rounded-lg p-5 text-sm text-slate-400 mt-5">
+
+                <p>Waiting for report generation...</p>
+
+            </div>
+
+        </section>
+
+        <footer class="text-center text-xs text-slate-600 mt-10">
+            WebRecon | Cybersecurity Lab Project
+        </footer>
+
+    </main>
+
+    <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+
+</body>
+</html>
