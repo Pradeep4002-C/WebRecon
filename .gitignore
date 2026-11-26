@@ -15,13 +15,12 @@ env/
 .env
 .env.*
 !.env.example
-certs/*.key
 *.p12
 *.pfx
 *.jks
 
 # Generated reports and captures
-reports/*.pdf
+/reports/
 captures/*
 !captures/.gitkeep
 data/assessments/*
@@ -34,3 +33,43 @@ data/assessments/*
 .DS_Store
 .idea/
 .vscode/
+
+# Local TLS pairs, credentials and machine configuration
+/certs/local/
+*.key
+*.pem
+*.csr
+*.p8
+.aws/
+.codex/
+.freebuff/
+
+# Local databases, packet captures, generated exports and verification output
+*.sqlite
+*.sqlite3
+*.db
+*-wal
+*-shm
+*-journal
+*.pcap
+*.pcapng
+/test-results/
+/playwright-report/
+/htmlcov/
+.coverage*
+/node_modules/
+*.swp
+*~
+Thumbs.db
+
+# Private coursework and operator records (kept on disk)
+/WebRecon-report-screenshots.zip
+/docs/report-screenshots/
+/docs/Course_Project_Report_Template.docx
+/docs/WebRecon_Final_Course_Project_Report.*
+/docs/final-truth-integrity-audit.md
+/docs/independent-audit-closure.md
+/docs/phase9-audit.md
+/docs/phase10-ui-audit.md
+/docs/phase8-integration.md
+/docs/presentation-readiness.md

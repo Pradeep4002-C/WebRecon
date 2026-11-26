@@ -1,222 +1,223 @@
-import subprocess
+"""Collect TLS evidence from an authorized, literal execution destination."""
+
 import re
-from pathlib import Path
+import subprocess
+from datetime import datetime, timezone
+
+from config import TLS_PORT
+import core.execution
+from core.execution import (
+    ExecutionAuthorizationError,
+    current_authoritative_policy,
+    pinned_execution_targets,
+    run_authorized_subprocess,
+)
+from models import AuthorizationCapability, AuthorizationDecision, ScopePolicy
 
 
-# Project paths
-BASE_DIR = Path(__file__).resolve().parent.parent
-CERT_FILE = BASE_DIR / "certs" / "server.crt"
+_VERSION_FLAGS = {"TLS 1.2": ("-tls1_2", "TLSv1.2"), "TLS 1.3": ("-tls1_3", "TLSv1.3")}
+_PEM = re.compile(r"^-----BEGIN CERTIFICATE-----\r?\n(?:[A-Za-z0-9+/=]+\r?\n)+"
+                  r"-----END CERTIFICATE-----$", re.MULTILINE)
+_PRIMARY_NEGOTIATION = re.compile(
+    r"^(?:New|Reused), ((?:TLS|SSL)v[\d.]+), Cipher is ([\w-]+)$", re.MULTILINE
+)
+_CERTIFICATE_FIELDS = {
+    "subject": r"^subject\s*=\s*(.+)$",
+    "issuer": r"^issuer\s*=\s*(.+)$",
+    "valid_from": r"^notBefore=(.+)$",
+    "valid_until": r"^notAfter=(.+)$",
+    "serial_number": r"^serial=(.+)$",
+    "sha256_fingerprint": r"^sha256 Fingerprint=(.+)$",
+    "public_key_algorithm": r"^ +Public Key Algorithm: (\S+)$",
+    "public_key_bits": r"^ +Public-Key: \((\d+) bit\)",
+    "signature_algorithm": r"^ +Signature Algorithm: (.+)$",
+    "subject_alt_name": r"^ +X509v3 Subject Alternative Name:[^\n]*\n +([^\n]+)",
+    "certificate_authority": r"^ +X509v3 Basic Constraints:[^\n]*\n +CA:(TRUE|FALSE)\b",
+}
+_FAILURES = {
+    "timeout": "The TLS attempt timed out.",
+    "refused": "The connection was refused.",
+    "non_tls": "The peer response could not be interpreted as TLS.",
+    "protocol_rejected": "The peer returned a protocol-version alert.",
+    "handshake_failed": "The TLS handshake did not complete.",
+    "tool_unavailable": "OpenSSL is not installed.",
+    "not_authorized": "A valid target authorization is required.",
+}
 
 
-def test_tls_version(host, port, version):
+def resolve_executable(name: str):
+    return core.execution.resolve_executable(name)
 
-    flag = {
-        "TLS 1.2": "-tls1_2",
-        "TLS 1.3": "-tls1_3"
+
+def _field(pattern: str, output: str) -> str | None:
+    match = re.search(pattern, output, re.MULTILINE | re.IGNORECASE)
+    return match.group(1).strip() if match else None
+
+
+def _connection_arguments(pinned_ip: str, requested_host: str, port: int) -> list[str]:
+    connect_ip = f"[{pinned_ip}]" if ":" in pinned_ip else pinned_ip
+    arguments = ["-connect", f"{connect_ip}:{port}"]
+    if requested_host != pinned_ip:
+        arguments.extend(["-servername", requested_host, "-verify_hostname", requested_host])
+    else:
+        arguments.extend(["-noservername", "-verify_ip", pinned_ip])
+    return arguments
+
+
+def _attempt(run, connection_args, flags=()):
+    try:
+        result = run(["s_client", *connection_args, *flags], "")
+    except subprocess.TimeoutExpired:
+        return None, "timeout"
+    except FileNotFoundError:
+        return None, "tool_unavailable"
+    except ExecutionAuthorizationError:
+        return None, "not_authorized"
+
+    if result.returncode == 0:
+        return result, None
+    diagnostic = result.stderr.lower()
+    if "connection refused" in diagnostic:
+        return None, "refused"
+    if "alert protocol version" in diagnostic:
+        return None, "protocol_rejected"
+    if any(message in diagnostic for message in (
+        "wrong version number", "packet length too long", "record layer failure",
+    )):
+        return None, "non_tls"
+    return None, "handshake_failed"
+
+
+def _probe(run, connection_args, version):
+    flag, expected = _VERSION_FLAGS[version]
+    result, reason = _attempt(run, connection_args, (flag, "-brief"))
+    protocol = cipher = None
+    if result is not None and re.search(r"^CONNECTION ESTABLISHED$", result.stderr, re.MULTILINE):
+        protocol = _field(r"^Protocol version: (\S+)$", result.stderr)
+        cipher = _field(r"^Ciphersuite: (\S+)$", result.stderr)
+    supported = protocol == expected and bool(cipher) and cipher != "(NONE)"
+    return {
+        "version": version,
+        "supported": supported,
+        "protocol": protocol if supported else None,
+        "cipher": cipher if supported else None,
+        "reason": None if supported else reason or "handshake_failed",
     }
 
+
+def _certificate_identity(run, pem, target, dns):
+    # OpenSSL handles SAN precedence, wildcards and DNS common-name fallback.
+    # For an IP literal OpenSSL checks IP SANs, with no CN fallback.
+    option, label = ("-checkhost", "Hostname") if dns else ("-checkip", "IP")
     try:
-
-        result = subprocess.run(
-            [
-                "openssl",
-                "s_client",
-                "-connect", f"{host}:{port}",
-                "-servername", "localhost",
-                flag[version],
-                "-brief"
-            ],
-            input="",
-            capture_output=True,
-            text=True,
-            timeout=10
-        )
-
-        output = result.stdout + "\n" + result.stderr
-
-        protocol = re.search(
-            r"Protocol version:\s*(.+)",
-            output
-        )
-
-        cipher = re.search(
-            r"Ciphersuite:\s*(.+)",
-            output
-        )
-
-        supported = bool(protocol and cipher)
-
-        return {
-            "version": version,
-            "supported": supported,
-            "protocol": protocol.group(1).strip() if protocol else "Not supported",
-            "cipher": cipher.group(1).strip() if cipher else "None"
-        }
-
-    except subprocess.TimeoutExpired:
-
-        return {
-            "version": version,
-            "supported": False,
-            "protocol": "Timeout",
-            "cipher": "Unknown"
-        }
+        result = run(["x509", "-noout", option, target], pem)
+    except (subprocess.TimeoutExpired, FileNotFoundError):
+        return "unknown"
+    answer = result.stdout.strip()
+    if result.returncode == 0 and answer == f"{label} {target} does match certificate":
+        return "match"
+    if answer == f"{label} {target} does NOT match certificate":
+        return "mismatch"
+    return "unknown"
 
 
-def analyze_tls(host="127.0.0.1", port=8443):
-
+def analyze_tls(
+    decision: AuthorizationCapability | AuthorizationDecision | None,
+    policy: ScopePolicy,
+    *,
+    port: int = TLS_PORT,
+):
+    """Capture the leaf and negotiated parameters from the same handshake."""
     try:
+        authoritative = current_authoritative_policy()
+        addresses, target = pinned_execution_targets(decision, authoritative, module="tls", ports=(port,))
+    except ExecutionAuthorizationError:
+        return {"success": False, "error": _FAILURES["not_authorized"]}
 
-        # --------------------------------
-        # 1. Inspect TLS certificate
-        # --------------------------------
+    if len(addresses) != 1:
+        return {"success": False, "error": "TLS analysis requires exactly one authorized address."}
 
-        certificate_result = subprocess.run(
-            [
-                "openssl",
-                "x509",
-                "-in", str(CERT_FILE),
-                "-noout",
-                "-subject",
-                "-issuer",
-                "-dates",
-                "-serial",
-                "-fingerprint",
-                "-sha256",
-                "-text"
-            ],
-            capture_output=True,
-            text=True,
-            timeout=10
-        )
+    address = addresses[0]
+    openssl = resolve_executable("openssl")
+    collected_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    connection = {
+        "host": target, "destination_ip": address, "port": port, "connected": False,
+        "protocol": None, "cipher": None,
+    }
 
-        if certificate_result.returncode != 0:
-
-            return {
-                "success": False,
-                "error": certificate_result.stderr.strip()
-            }
-
-        cert_output = certificate_result.stdout
-
-        subject = re.search(r"subject=(.*)", cert_output)
-        issuer = re.search(r"issuer=(.*)", cert_output)
-
-        not_before = re.search(r"notBefore=(.*)", cert_output)
-        not_after = re.search(r"notAfter=(.*)", cert_output)
-
-        serial = re.search(r"serial=(.*)", cert_output)
-
-        fingerprint = re.search(
-            r"sha256 Fingerprint=(.*)",
-            cert_output,
-            re.IGNORECASE
-        )
-
-        key_size = re.search(
-            r"Public-Key: \((\d+) bit\)",
-            cert_output
-        )
-
-        signature = re.search(
-            r"Signature Algorithm: ([^\n]+)",
-            cert_output
-        )
-
-        san = re.search(
-            r"X509v3 Subject Alternative Name:\s*\n\s*([^\n]+)",
-            cert_output
-        )
-
-        ca = re.search(r"CA:(TRUE|FALSE)", cert_output)
-
-        certificate = {
-            "subject": subject.group(1).strip() if subject else "Unknown",
-            "issuer": issuer.group(1).strip() if issuer else "Unknown",
-            "valid_from": not_before.group(1).strip() if not_before else "Unknown",
-            "valid_until": not_after.group(1).strip() if not_after else "Unknown",
-            "serial_number": serial.group(1).strip() if serial else "Unknown",
-            "sha256_fingerprint": fingerprint.group(1).strip() if fingerprint else "Unknown",
-            "public_key_bits": key_size.group(1) if key_size else "Unknown",
-            "signature_algorithm": signature.group(1).strip() if signature else "Unknown",
-            "subject_alt_name": san.group(1).strip() if san else "Not found",
-            "certificate_authority": ca.group(1) if ca else "Unknown",
-            "self_signed": (
-                subject.group(1).strip() == issuer.group(1).strip()
-                if subject and issuer else None
-            )
-        }
-
-        # --------------------------------
-        # 2. Inspect default TLS connection
-        # --------------------------------
-
-        connection_result = subprocess.run(
-            [
-                "openssl",
-                "s_client",
-                "-connect", f"{host}:{port}",
-                "-servername", "localhost",
-                "-brief"
-            ],
-            input="",
-            capture_output=True,
-            text=True,
-            timeout=10
-        )
-
-        connection_output = (
-            connection_result.stdout + "\n" +
-            connection_result.stderr
-        )
-
-        protocol = re.search(
-            r"Protocol version:\s*(.+)",
-            connection_output
-        )
-
-        cipher = re.search(
-            r"Ciphersuite:\s*(.+)",
-            connection_output
-        )
-
-        connection = {
-            "host": host,
-            "port": port,
-            "connected": bool(protocol and cipher),
-            "protocol": protocol.group(1).strip() if protocol else "Unknown",
-            "cipher": cipher.group(1).strip() if cipher else "Unknown"
-        }
-
-        # --------------------------------
-        # 3. Test TLS protocol compatibility
-        # --------------------------------
-
-        protocol_tests = [
-            test_tls_version(host, port, "TLS 1.2"),
-            test_tls_version(host, port, "TLS 1.3")
-        ]
-
+    def failure(reason, message=None):
         return {
-            "success": True,
-            "certificate": certificate,
-            "connection": connection,
-            "protocol_tests": protocol_tests,
-            "raw_certificate": cert_output,
-            "raw_connection": connection_output,
-            "error": None
+            "success": False, "error": message or _FAILURES[reason],
+            "failure_reason": reason, "connection": connection, "collected_at": collected_at,
         }
 
+    if openssl is None:
+        return failure("tool_unavailable")
+
+    def run(args, input_text):
+        return run_authorized_subprocess(
+            decision, authoritative, module="tls", ports=(port,),
+            args=[openssl, *args], input=input_text, timeout=10,
+        )
+
+    connection_args = _connection_arguments(address, target, port)
+    result, reason = _attempt(run, connection_args, ("-showcerts", "-check_ss_sig"))
+    if result is None:
+        return failure(reason)
+
+    # Read only OpenSSL's initial handshake report. TLS 1.2 output may include
+    # session secrets, so the complete s_client transcript is never persisted.
+    verify = re.search(r"^\s*Verify return code: (\d+) \(([^\r\n]*)\)", result.stdout, re.MULTILINE)
+    transcript = result.stdout[:verify.end()] if verify else ""
+    negotiation = _PRIMARY_NEGOTIATION.search(transcript)
+    if negotiation is None:
+        return failure("handshake_failed")
+
+    protocol, cipher = negotiation.groups()
+    connection.update(connected=True, connected_ip=address, protocol=protocol, cipher=cipher)
+    code = int(verify.group(1))
+    connection.update(
+        peer_verification="verified" if code == 0 else "failed",
+        verification_code=code,
+        verification_detail=verify.group(2),
+    )
+
+    leaf = _PEM.search(transcript, 0, negotiation.start())
+    if leaf is None:
+        return failure("certificate_unavailable", "The TLS peer did not supply a leaf certificate.")
+
+    pem = leaf.group() + "\n"
+    try:
+        parsed = run([
+            "x509", "-noout", "-subject", "-issuer", "-dates", "-serial",
+            "-fingerprint", "-sha256", "-text",
+        ], pem)
+        if parsed.returncode != 0:
+            return failure("certificate_unavailable", "OpenSSL could not parse the peer certificate.")
+        certificate = {name: _field(pattern, parsed.stdout) for name, pattern in _CERTIFICATE_FIELDS.items()}
+        if not certificate["sha256_fingerprint"]:
+            return failure("certificate_unavailable", "OpenSSL did not return the peer certificate fingerprint.")
+
+        certificate["identity"] = _certificate_identity(run, pem, target, target != address)
+        # Verification code 18 is OpenSSL's self-signed leaf result. Equal
+        # issuer/subject alone only means self-issued.
+        certificate["self_signed"] = True if code == 18 else None
+
+        probes = [_probe(run, connection_args, version) for version in _VERSION_FLAGS]
+    except ExecutionAuthorizationError:
+        return failure("not_authorized")
     except subprocess.TimeoutExpired:
-
-        return {
-            "success": False,
-            "error": "TLS analysis timed out."
-        }
-
+        return failure("timeout")
     except FileNotFoundError:
+        return failure("tool_unavailable")
 
-        return {
-            "success": False,
-            "error": "OpenSSL is not installed."
-        }
+    return {
+        "success": True,
+        "certificate_source": "live",
+        "certificate": certificate,
+        "connection": connection,
+        "protocol_tests": probes,
+        "collected_at": collected_at,
+        "raw_certificate": parsed.stdout,
+        "error": None,
+    }

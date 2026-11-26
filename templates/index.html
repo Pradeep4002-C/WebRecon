@@ -3,237 +3,123 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="color-scheme" content="dark">
     <title>WebRecon | Security Assessment</title>
-
-    <script src="https://cdn.tailwindcss.com"></script>
-
-    <style>
-        body {
-            background: #080d18;
-            color: #e2e8f0;
-            font-family: Arial, sans-serif;
-        }
-
-        .panel {
-            background: #111827;
-            border: 1px solid #263449;
-            border-radius: 14px;
-        }
-    </style>
+    <link rel="icon" href="{{ url_for('static', filename='favicon.ico') }}" sizes="any">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
 
-<body class="min-h-screen">
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div class="app">
 
-    <header class="border-b border-slate-800 px-8 py-5">
-        <div class="max-w-7xl mx-auto flex justify-between items-center">
-            <div>
-                <h1 class="text-2xl font-bold text-emerald-400">
-                    🛡️ WebRecon
-                </h1>
-                <p class="text-sm text-slate-400">
-                    Web Server Discovery & Security Assessment
-                </p>
-            </div>
+    <!-- ===================== SIDEBAR ===================== -->
+    <aside class="sidebar" id="sidebar" aria-label="Primary">
+        <a class="brand" href="#overview">
+            <span class="brand-mark"><svg class="icon" aria-hidden="true"><use href="#i-mark"/></svg></span>
+            <span><strong>WebRecon</strong><small>Security assessment</small></span>
+        </a>
 
-            <span class="text-xs bg-emerald-950 text-emerald-400 px-4 py-2 rounded-full">
-                ● LOCAL LAB
-            </span>
+        <nav class="nav" id="nav" aria-label="Sections">
+            <div class="nav-label">Workspace</div>
+            <a href="#overview" data-view="overview"><svg class="icon" aria-hidden="true"><use href="#i-grid"/></svg><span>Overview</span></a>
+
+            <div class="nav-label">Evidence</div>
+            <a href="#discovery" data-view="discovery"><svg class="icon" aria-hidden="true"><use href="#i-radar"/></svg><span>Network surface</span><span class="count" id="navCountDiscovery"></span></a>
+            <a href="#http" data-view="http"><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg><span>HTTP security</span><span class="count" id="navCountHttp"></span></a>
+            <a href="#tls" data-view="tls"><svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg><span>TLS &amp; certificates</span></a>
+            <a href="#traffic" data-view="traffic"><svg class="icon" aria-hidden="true"><use href="#i-activity"/></svg><span>Traffic analysis</span><span class="count" id="navCountTraffic"></span></a>
+
+            <div class="nav-label">Review</div>
+            <a href="#findings" data-view="findings"><svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg><span>Security findings</span><span class="count" id="navCountFindings"></span></a>
+            <a href="#history" data-view="history"><svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg><span>History</span><span class="count" id="navCountHistory"></span></a>
+            <a href="#reports" data-view="reports"><svg class="icon" aria-hidden="true"><use href="#i-file"/></svg><span>Reports</span></a>
+        </nav>
+
+        <div class="sidebar-foot">
+            <svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg>
+            <div><strong>Authorized targets only</strong><span>Assess systems you have permission to test.</span></div>
         </div>
-    </header>
+    </aside>
 
-    <main class="max-w-7xl mx-auto px-8 py-10">
+    <!-- ===================== MAIN ===================== -->
+    <div class="main">
 
-        <section class="mb-8">
-            <h2 class="text-3xl font-bold">Security Dashboard</h2>
-            <p class="text-slate-400 mt-2">
-                Discover services, inspect network traffic, and assess TLS security.
-            </p>
-        </section>
+        <header class="topbar">
+            <button class="btn ghost menu-btn" id="menuBtn" type="button" aria-label="Toggle navigation" aria-controls="sidebar" aria-expanded="true">
+                <svg class="icon"><use href="#i-menu"/></svg>
+            </button>
 
-        <!-- Target Configuration -->
-        <section class="panel p-6 mb-8">
-            <h3 class="text-lg font-semibold mb-4">🎯 Target Configuration</h3>
+            <div class="crumb" aria-label="Current section">
+                <span class="crumb-root">WebRecon</span>
+                <svg class="icon sm"><use href="#i-chev"/></svg>
+                <span class="crumb-page" id="crumbPage">Overview</span>
+            </div>
 
-            <div class="flex flex-col md:flex-row gap-4">
-                <input
-                    type="text"
-                    value="127.0.0.1"
-                    id="target"
-                    class="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-4 py-3 outline-none focus:border-emerald-500"
-                    placeholder="Enter authorized target IP"
-                >
-
-                <button
-                    id="scanBtn"
-                    class="bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-semibold px-6 py-3 rounded-lg">
-                    🔎 Scan Target
+            <div class="topbar-tools">
+                <div class="status-pill neutral" id="statusPill" role="status" aria-live="polite">
+                    <span class="dot"></span><span class="pill-text">Not started</span>
+                </div>
+                <button class="btn top-report" id="exportBtn" type="button" data-run="report" disabled>
+                    <svg class="icon sm" aria-hidden="true"><use href="#i-download"/></svg><span>Export PDF</span>
                 </button>
             </div>
+        </header>
 
-            <p class="text-xs text-slate-500 mt-3">
-                Only scan localhost or systems you are authorized to assess.
-            </p>
-        </section>
-
-        <!-- Three Security Modules -->
-        <section class="grid grid-cols-1 md:grid-cols-3 gap-6">
-
-            <div class="panel p-6">
-                <div class="text-3xl mb-4">🔎</div>
-                <h3 class="text-lg font-semibold">Port & Service Scan</h3>
-                <p class="text-sm text-slate-400 mt-2">
-                    Identify open ports and discover running services.
-                </p>
-                <div class="mt-5 text-xs text-emerald-400">
-                    ENGINE: NMAP
+        <main class="content" id="main" tabindex="-1">
+            <div class="command-bar" id="commandBar">
+                <span class="command-icon"><svg class="icon" aria-hidden="true"><use href="#i-target"/></svg></span>
+                <label class="target-label" for="target">Draft target <small>Used for new requests</small></label>
+                <div class="target-box">
+                    <input type="text" id="target" value="127.0.0.1" placeholder="Authorized IP or host" autocomplete="off" spellcheck="false">
                 </div>
-            </div>
-
-            <div class="panel p-6">
-                <div class="text-3xl mb-4">📡</div>
-                <h3 class="text-lg font-semibold">Traffic Analysis</h3>
-                <p class="text-sm text-slate-400 mt-2">
-                    Capture and inspect DNS, TCP, HTTP and HTTPS traffic.
-                </p>
-                <div class="mt-5 text-xs text-emerald-400">
-                    ENGINE: TSHARK
-                </div>
-            </div>
-
-            <div class="panel p-6">
-                <div class="text-3xl mb-4">🔐</div>
-                <h3 class="text-lg font-semibold">TLS Assessment</h3>
-                <p class="text-sm text-slate-400 mt-2">
-                    Inspect HTTPS certificates and TLS configuration.
-                </p>
-                <div class="mt-5 text-xs text-emerald-400">
-                    ENGINE: OPENSSL
-                </div>
-            </div>
-
-        </section>
-
-        <!-- Nmap Results -->
-        <section class="panel p-6 mt-8">
-            <h3 class="text-lg font-semibold mb-3">
-                🔎 Port & Service Scan
-            </h3>
-
-            <div
-                id="results"
-                class="bg-slate-950 rounded-lg p-5 text-sm text-slate-400">
-
-                <p>Waiting for Nmap scan...</p>
-
-            </div>
-        </section>
-
-        <!-- Traffic Analysis -->
-        <section class="panel p-6 mt-8">
-
-            <div class="flex flex-col md:flex-row justify-between gap-4 items-start md:items-center">
-
-                <div>
-                    <h3 class="text-lg font-semibold">
-                        📡 Network Traffic Analysis
-                    </h3>
-
-                    <p class="text-sm text-slate-400 mt-1">
-                        Capture and inspect real network packets using TShark.
-                    </p>
-                </div>
-
-                <button
-                    id="captureBtn"
-                    class="bg-blue-500 hover:bg-blue-600 text-white font-semibold px-6 py-3 rounded-lg">
-                    📡 Capture Traffic
+                <button class="btn primary" type="button" id="runAllBtn" data-run="all">
+                    <svg class="icon sm" aria-hidden="true"><use href="#i-play"/></svg><span>Run assessment</span>
                 </button>
-
             </div>
+            <section id="assessmentContext" aria-label="Displayed assessment" aria-live="polite"></section>
+            <section class="view active" id="view-overview"></section>
+            <section class="view" id="view-discovery"></section>
+            <section class="view" id="view-traffic"></section>
+            <section class="view" id="view-tls"></section>
+            <section class="view" id="view-http"></section>
+            <section class="view" id="view-findings"></section>
+            <section class="view" id="view-history"></section>
+            <section class="view" id="view-reports"></section>
+        </main>
+    </div>
+</div>
 
-            <div
-                id="trafficResults"
-                class="bg-slate-950 rounded-lg p-5 text-sm text-slate-400 mt-5">
+<!-- ===================== ICON SPRITE (local, no CDN; 24px grid, 1.8 stroke) ===================== -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+        <symbol id="i-mark" viewBox="0 0 24 24"><path d="M12 2.5l8 3v6.2c0 4.6-3.3 8.3-8 9.8-4.7-1.5-8-5.2-8-9.8V5.5l8-3z"/><path d="M7.5 12h2.4l1.4-2.8 2.2 5.6 1.4-2.8h1.6"/></symbol>
+        <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 4.5-3.2 8.2-8 9-4.8-.8-8-4.5-8-9V6l8-3z"/><path d="M9 12l2 2 4-4"/></symbol>
+        <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
+        <symbol id="i-radar" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="M12 12l6-6"/><circle cx="12" cy="12" r="1"/></symbol>
+        <symbol id="i-activity" viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></symbol>
+        <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 018 0v4"/></symbol>
+        <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3l10 18H2L12 3z"/><path d="M12 10v5M12 18h.01"/></symbol>
+        <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8l-5-5z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></symbol>
+        <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 1v4M12 19v4M1 12h4M19 12h4"/></symbol>
+        <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4l13 8-13 8V4z"/></symbol>
+        <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+        <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4-4"/></symbol>
+        <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></symbol>
+        <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol>
+        <symbol id="i-x" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M15 9l-6 6M9 9l6 6"/></symbol>
+        <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+        <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 00-5.7 0l-3 3A4 4 0 0011 18.7l1-1"/></symbol>
+        <symbol id="i-chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+        <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+        <symbol id="i-server" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></symbol>
+    </defs>
+</svg>
 
-                <p>Waiting for traffic capture...</p>
+<div class="scrim" id="scrim" aria-hidden="true"></div>
+<div class="toasts" id="toasts" aria-live="polite"></div>
 
-            </div>
-
-        </section>
-
-        <!-- TLS Assessment -->
-        <section class="panel p-6 mt-8">
-
-            <div class="flex flex-col md:flex-row justify-between gap-4 items-start md:items-center">
-
-                <div>
-                    <h3 class="text-lg font-semibold">
-                        🔐 TLS Security Assessment
-                    </h3>
-
-                    <p class="text-sm text-slate-400 mt-2">
-                        Inspect certificates, encryption and TLS configuration.
-                    </p>
-                </div>
-
-                <button
-                    id="analyzeTlsBtn"
-                    class="bg-purple-600 hover:bg-purple-700 text-white font-semibold px-6 py-3 rounded-lg">
-                    🔐 Analyze TLS
-                </button>
-
-            </div>
-
-            <div
-                id="tlsResults"
-                class="bg-slate-950 rounded-lg p-5 text-sm text-slate-400 mt-5">
-
-                <p>Waiting for TLS security assessment...</p>
-
-            </div>
-
-        </section>
-
-        <!-- PDF Security Report -->
-        <section class="panel p-6 mt-8">
-
-            <div class="flex flex-col md:flex-row justify-between gap-4 items-start md:items-center">
-
-                <div>
-                    <h3 class="text-lg font-semibold">
-                        📄 Security Assessment Report
-                    </h3>
-
-                    <p class="text-sm text-slate-400 mt-2">
-                        Combine Nmap, TShark and OpenSSL results into a downloadable PDF report.
-                    </p>
-                </div>
-
-                <button
-                    id="generateReportBtn"
-                    class="bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-semibold px-6 py-3 rounded-lg">
-                    📄 Generate PDF Report
-                </button>
-
-            </div>
-
-            <div
-                id="reportResults"
-                class="bg-slate-950 rounded-lg p-5 text-sm text-slate-400 mt-5">
-
-                <p>Waiting for report generation...</p>
-
-            </div>
-
-        </section>
-
-        <footer class="text-center text-xs text-slate-600 mt-10">
-            WebRecon | Cybersecurity Lab Project
-        </footer>
-
-    </main>
-
-    <script src="{{ url_for('static', filename='js/app.js') }}"></script>
-
+<script src="{{ url_for('static', filename='js/request-guard.js') }}"></script>
+<script src="{{ url_for('static', filename='js/app.js') }}"></script>
 </body>
 </html>

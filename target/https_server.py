@@ -19,20 +19,20 @@ class SecureTargetHandler(SimpleHTTPRequestHandler):
         )
 
 
-# Create HTTPS server
-server = HTTPServer(
-    (HOST, PORT),
-    SecureTargetHandler
-)
-
 # Configure TLS using our OpenSSL certificate
 context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
 
+cert_dir = Path(__file__).resolve().parents[1] / "certs"
+local_pair = cert_dir / "local"
+if local_pair.is_dir():
+    cert_dir = local_pair
+
 context.load_cert_chain(
-    certfile="certs/server.crt",
-    keyfile="certs/server.key"
+    certfile=cert_dir / "server.crt",
+    keyfile=cert_dir / "server.key"
 )
 
+server = HTTPServer((HOST, PORT), SecureTargetHandler)
 server.socket = context.wrap_socket(
     server.socket,
     server_side=True
