@@ -217,3 +217,7 @@ Use WebRecon only on systems you own or have explicit permission to assess. The 
 Results depend on what the target exposes and what the capture interface can see. Severity is an internal classification. Coverage is limited to the implemented checks, and a workspace shares its current assessment among admitted clients.
 
 Future work includes production packaging, additional protocol collectors, historical comparison, and separate user workspaces.
+
+## License
+
+WebRecon is licensed under the [MIT License](LICENSE).
